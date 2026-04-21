@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MILPA GRANDE - Dashboard Cloud</title>
+    
+    <!-- Scripts Externos -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800;900&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .chart-container { position: relative; height: 280px; width: 100%; }
+        .loading-overlay { display: none; position: fixed; inset: 0; background: rgba(255,255,255,0.9); z-index: 100; align-items: center; justify-content: center; flex-direction: column; }
+    </style>
+</head>
+<body class="bg-[#f1f5f9] text-slate-900 min-h-screen">
+
+    <!-- Pantalla de Login -->
+    <div id="login-screen" class="flex min-h-screen items-center justify-center bg-[#064e3b] p-6">
+        <div class="bg-white p-8 rounded-3xl shadow-2xl w-full max-w-sm text-center">
+            <div class="bg-[#fbbf24] p-4 rounded-2xl shadow-lg inline-block mb-4 transform -rotate-3">
+                <i class="fa-solid fa-seedling text-[#064e3b] text-4xl"></i>
+            </div>
+            <h1 class="text-2xl font-black text-slate-800 tracking-tighter uppercase mb-2">Milpa Grande</h1>
+            <p class="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-6">Acceso Restringido</p>
+            
+            <div id="login-error" class="hidden bg-red-100 text-red-600 text-[11px] font-bold p-3 rounded-xl mb-4 border border-red-200">
+                <i class="fa-solid fa-circle-exclamation mr-1"></i> Usuario o contraseña incorrectos
+            </div>
+
+            <div class="space-y-4">
+                <input type="text" id="username" placeholder="Usuario" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all text-sm font-semibold text-center">
+                <input type="password" id="password" placeholder="Contraseña" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all text-sm font-semibold text-center" onkeypress="if(event.key === 'Enter') intentarLogin()">
+                <button onclick="intentarLogin()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white py-3 rounded-xl font-bold uppercase tracking-wider transition-all shadow-md active:scale-95 mt-2 flex items-center justify-center gap-2 text-sm">
+                    Ingresar <i class="fa-solid fa-arrow-right-to-bracket"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Contenedor Principal del Dashboard (Oculto hasta hacer login) -->
+    <div id="dashboard-content" class="hidden flex-col min-h-screen">
+
+    <!-- Cargador -->
+    <div id="loader" class="loading-overlay">
+        <div class="animate-spin rounded-full h-12 w-12 border-t-4 border-emerald-600 border-solid mb-4"></div>
+        <p id="loader-text" class="text-xs font-black uppercase text-emerald-800 tracking-widest text-center px-6">Conectando con la base de datos...</p>
+    </div>
+
+    <!-- Header -->
+    <header class="bg-[#064e3b] text-white shadow-xl sticky top-0 z-50">
+        <div class="max-w-[1600px] mx-auto px-6 py-4 flex flex-col lg:flex-row justify-between items-center gap-4">
+            <div class="flex items-center gap-4">
+                <div class="bg-[#fbbf24] p-3 rounded-2xl shadow-lg transform -rotate-3">
+                    <i class="fa-solid fa-seedling text-[#064e3b] text-2xl"></i>
+                </div>
+                <div>
+                    <h1 class="text-2xl font-black tracking-tighter uppercase leading-none">MILPA GRANDE</h1>
+                    <p class="text-[10px] text-emerald-300 font-bold tracking-[0.2em] uppercase mt-1">Sincronización Total</p>
+                </div>
+            </div>
+            
+            <div class="flex flex-wrap items-center justify-center gap-4">
+                <button onclick="fetchData()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-2.5 rounded-xl font-bold transition-all flex items-center shadow-md active:scale-95 uppercase text-xs tracking-wider">
+                    <i id="sync-icon" class="fa-solid fa-arrows-rotate mr-2"></i> Recargar Datos
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-grow max-w-[1600px] mx-auto px-6 py-8 w-full space-y-8">
+        
+        <!-- Alertas de Conexión -->
+        <div id="status-bar" class="hidden bg-amber-100 border border-amber-200 text-amber-800 px-6 py-4 rounded-2xl text-xs font-bold flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+                <span><i class="fa-solid fa-triangle-exclamation mr-2"></i> Estado de la conexión: <span id="error-msg">Intentando conectar...</span></span>
+                <button onclick="this.parentElement.parentElement.classList.add('hidden')" class="opacity-50">×</button>
+            </div>
+            <p class="text-[10px] font-normal normal-case text-amber-700 italic">Si las cifras siguen en cero, intenta abrir este archivo en el navegador Google Chrome o Microsoft Edge.</p>
+        </div>
+
+        <!-- Barra de Filtros por Fecha y Sucursal -->
+        <section class="bg-white rounded-[1.5rem] shadow-sm border border-slate-200 p-5 flex flex-col xl:flex-row flex-wrap items-center gap-4 justify-between">
+            <div class="flex items-center gap-2 w-full xl:w-auto">
+                <i class="fa-solid fa-filter text-emerald-600 mr-2 text-lg"></i>
+                <span class="text-sm font-black text-slate-700 uppercase tracking-wider">Filtros Activos:</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 w-full xl:w-auto">
+                <!-- Selector de Sucursal Múltiple -->
+                <div id="multi-select-wrapper" class="relative">
+                    <div onclick="toggleBranchDropdown()" class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 focus-within:border-emerald-500 focus-within:ring-1 focus-within:ring-emerald-500 transition-all cursor-pointer select-none">
+                        <label class="text-[10px] font-bold text-slate-400 uppercase pointer-events-none"><i class="fa-solid fa-store mr-1"></i> Sucursales</label>
+                        <div id="sucursal-text" class="text-slate-700 font-semibold text-sm w-32 max-w-[150px] truncate pointer-events-none">Todas</div>
+                        <i class="fa-solid fa-chevron-down text-xs text-slate-400 ml-1 pointer-events-none"></i>
+                    </div>
+                    <!-- Menú Desplegable -->
+                    <div id="branch-dropdown" class="hidden absolute top-full left-0 mt-2 w-64 bg-white border border-slate-200 rounded-xl shadow-xl z-50 max-h-[50vh] overflow-y-auto p-2">
+                        <!-- Inyectado por JS -->
+                    </div>
+                </div>
+
+                <!-- Selector de Fechas -->
+                <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 focus-within:border-emerald-500 focus-within:ring-1 focus-within:ring-emerald-500 transition-all">
+                    <label for="date-start" class="text-[10px] font-bold text-slate-400 uppercase">Desde</label>
+                    <input type="date" id="date-start" class="bg-transparent text-slate-700 text-sm outline-none cursor-pointer">
+                </div>
+                <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 focus-within:border-emerald-500 focus-within:ring-1 focus-within:ring-emerald-500 transition-all">
+                    <label for="date-end" class="text-[10px] font-bold text-slate-400 uppercase">Hasta</label>
+                    <input type="date" id="date-end" class="bg-transparent text-slate-700 text-sm outline-none cursor-pointer">
+                </div>
+                
+                <button onclick="aplicarFiltros()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-2 rounded-xl text-xs font-bold uppercase transition-all shadow-md active:scale-95 flex items-center">
+                    <i class="fa-solid fa-check mr-1.5"></i> Aplicar
+                </button>
+                <button onclick="limpiarFiltros()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 px-4 py-2 rounded-xl text-xs font-bold uppercase transition-all shadow-sm active:scale-95">
+                    Limpiar
+                </button>
+            </div>
+        </section>
+
+        <!-- KPI Totales (Naranja/Verde) -->
+        <section class="grid grid-cols-1 md:grid-cols-2 gap-8">
+            <!-- Corte de Caja -->
+            <div class="bg-white rounded-[2rem] shadow-md border border-slate-200 overflow-hidden">
+                <div class="bg-emerald-600 p-4 text-white flex justify-between items-center uppercase tracking-widest text-[11px] font-black">
+                    <span>Corte de Caja Acumulado</span>
+                    <i class="fa-solid fa-calculator opacity-50"></i>
+                </div>
+                <div class="p-8 space-y-5">
+                    <div class="flex justify-between items-center border-b border-slate-50 pb-4">
+                        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-tighter">Ingresos Caja (I)</span>
+                        <span id="corte-ingreso" class="text-xl font-bold text-slate-700">$0.00</span>
+                    </div>
+                    <div class="flex justify-between items-center border-b border-slate-50 pb-4">
+                        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-tighter">Gastos Negocio (G)</span>
+                        <span id="corte-gasto" class="text-xl font-bold text-red-500">-$0.00</span>
+                    </div>
+                    <div class="flex justify-between items-center pt-2">
+                        <span class="text-sm font-black uppercase text-slate-800">Neto Caja</span>
+                        <span id="corte-neto" class="text-3xl font-black text-emerald-600">$0.00</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Venta de Producto -->
+            <div class="bg-white rounded-[2rem] shadow-md border border-slate-200 overflow-hidden">
+                <div class="bg-amber-500 p-4 text-white flex justify-between items-center uppercase tracking-widest text-[11px] font-black">
+                    <span>Venta Producto Acumulado</span>
+                    <i class="fa-solid fa-clipboard-list opacity-50"></i>
+                </div>
+                <div class="p-8 space-y-5">
+                    <div class="flex justify-between items-center border-b border-slate-50 pb-4">
+                        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-tighter">Venta Total (I)</span>
+                        <span id="venta-ingreso" class="text-xl font-bold text-slate-700">$0.00</span>
+                    </div>
+                    <div class="flex justify-between items-center border-b border-slate-50 pb-4">
+                        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-tighter">Presupuestos (G)</span>
+                        <span id="venta-gasto" class="text-xl font-bold text-amber-600">-$0.00</span>
+                    </div>
+                    <div class="flex justify-between items-center pt-2">
+                        <span class="text-sm font-black uppercase text-slate-800">Neto Venta</span>
+                        <span id="venta-neto" class="text-3xl font-black text-emerald-600">$0.00</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- KPI Simples -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div class="bg-white rounded-2xl p-6 shadow-sm border-l-8 border-emerald-500">
+                <p class="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Ingresos Totales</p>
+                <h2 id="total-i" class="text-2xl font-black text-slate-800">$0.00</h2>
+            </div>
+            <div class="bg-white rounded-2xl p-6 shadow-sm border-l-8 border-red-500">
+                <p class="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Gastos Totales</p>
+                <h2 id="total-g" class="text-2xl font-black text-slate-800">$0.00</h2>
+            </div>
+            <div class="bg-white rounded-2xl p-6 shadow-sm border-l-8 border-blue-500">
+                <p class="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Ahorro</p>
+                <h2 id="total-a" class="text-2xl font-black text-slate-800">$0.00</h2>
+            </div>
+            <div class="bg-white rounded-2xl p-6 shadow-sm border-l-8 border-amber-500">
+                <p class="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Retiros</p>
+                <h2 id="total-r" class="text-2xl font-black text-slate-800">$0.00</h2>
+            </div>
+        </div>
+
+        <!-- Gráficas -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 pb-12">
+            <div class="bg-white p-8 rounded-[2.5rem] shadow-sm border border-slate-200">
+                <h3 class="font-black text-slate-400 text-[10px] uppercase tracking-[0.3em] mb-8 text-center">Ingresos por Sucursal</h3>
+                <div class="chart-container"><canvas id="chartIngresos"></canvas></div>
+            </div>
+            <div class="bg-white p-8 rounded-[2.5rem] shadow-sm border border-slate-200">
+                <h3 class="font-black text-slate-400 text-[10px] uppercase tracking-[0.3em] mb-8 text-center">Distribución de Egresos</h3>
+                <div class="chart-container"><canvas id="chartGastos"></canvas></div>
+            </div>
+        </div>
+    </main>
+
+    </div> <!-- Cierre del Contenedor Principal del Dashboard -->
+
+    <script>
+        // --- URL ACTUALIZADA AQUÍ ---
+        const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTLAQhe8lPxukztxaOz5mNrxBENqFIVsoBA7BwNkT0-rFfX2CzM35XTIjrrjUKZhjWeU7u1IlfS-mvI/pub?gid=0&single=true&output=csv";
+        
+        let rawData = [];
+        let filteredData = [];
+        let chartI = null;
+        let chartG = null;
+
+        const fmt = val => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(val || 0);
+
+        // Función segura para parsear fechas
+        function parseDateSafe(dateString) {
+            if (!dateString) return null;
+            const regex = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/;
+            const match = dateString.match(regex);
+            if (match) {
+                const day = match[1].padStart(2, '0');
+                const month = match[2].padStart(2, '0');
+                const year = match[3];
+                return new Date(`${year}-${month}-${day}T00:00:00`);
+            }
+            return new Date(dateString); // fallback
+        }
+
+        function parseCSVRow(str) {
+            const result = [];
+            let current = '';
+            let inQuotes = false;
+            for (let i = 0; i < str.length; i++) {
+                if (str[i] === '"' && str[i + 1] === '"') { current += '"'; i++; }
+                else if (str[i] === '"') { inQuotes = !inQuotes; }
+                else if (str[i] === ',' && !inQuotes) { result.push(current); current = ''; }
+                else { current += str[i]; }
+            }
+            result.push(current);
+            return result;
+        }
+
+        // --- LÓGICA DE SELECTOR MÚLTIPLE ---
+        function toggleBranchDropdown() {
+            document.getElementById('branch-dropdown').classList.toggle('hidden');
+        }
+
+        // Cerrar menú al hacer clic fuera
+        document.addEventListener('click', function(event) {
+            const wrapper = document.getElementById('multi-select-wrapper');
+            if (wrapper && !wrapper.contains(event.target)) {
+                document.getElementById('branch-dropdown').classList.add('hidden');
+            }
+        });
+
+        function handleBranchSelection(changedCheckbox) {
+            const checkboxes = document.querySelectorAll('.branch-cb');
+            if (changedCheckbox.value === 'TODAS' && changedCheckbox.checked) {
+                // Si marcan "Todas", desmarcar el resto
+                checkboxes.forEach(cb => { if (cb.value !== 'TODAS') cb.checked = false; });
+            } else if (changedCheckbox.value !== 'TODAS' && changedCheckbox.checked) {
+                // Si marcan una específica, desmarcar "Todas"
+                document.querySelector('.branch-cb[value="TODAS"]').checked = false;
+            }
+
+            // Si desmarcan todo, regresar a "Todas" por defecto
+            const anyChecked = Array.from(checkboxes).some(cb => cb.checked);
+            if (!anyChecked) document.querySelector('.branch-cb[value="TODAS"]').checked = true;
+
+            updateBranchText();
+        }
+
+        function updateBranchText() {
+            const checked = Array.from(document.querySelectorAll('.branch-cb:checked')).map(cb => cb.value);
+            const textEl = document.getElementById('sucursal-text');
+            if (checked.includes('TODAS')) {
+                textEl.innerText = 'Todas';
+            } else if (checked.length === 1) {
+                textEl.innerText = checked[0];
+            } else {
+                textEl.innerText = `${checked.length} seleccionadas`;
+            }
+        }
+
+        // Poblar dinámicamente el selector de sucursales
+        function poblarSelectorSucursales() {
+            const dropdown = document.getElementById('branch-dropdown');
+            // Guardar selección actual si existe para no perderla tras recargar
+            const oldCheckedNodes = document.querySelectorAll('.branch-cb:checked');
+            const oldChecked = oldCheckedNodes.length > 0 ? Array.from(oldCheckedNodes).map(cb => cb.value) : ['TODAS'];
+            
+            // Extraer nombres únicos, ignorar vacíos y ordenarlos
+            const sucursales = [...new Set(rawData.map(d => d.sucursal))]
+                                .filter(s => s && s !== 'DESCONOCIDO')
+                                .sort();
+            
+            let html = `
+                <label class="flex items-center gap-2 p-2 hover:bg-slate-50 rounded-lg cursor-pointer transition-colors border-b border-slate-100 mb-1 pb-3">
+                    <input type="checkbox" value="TODAS" class="branch-cb w-4 h-4 accent-emerald-600 rounded cursor-pointer" ${oldChecked.includes('TODAS') ? 'checked' : ''} onchange="handleBranchSelection(this)">
+                    <span class="text-sm font-bold text-slate-700">Todas (Predeterminado)</span>
+                </label>
+            `;
+
+            sucursales.forEach(s => {
+                const isChecked = oldChecked.includes(s) ? 'checked' : '';
+                html += `
+                    <label class="flex items-center gap-2 p-2 hover:bg-slate-50 rounded-lg cursor-pointer transition-colors">
+                        <input type="checkbox" value="${s}" class="branch-cb w-4 h-4 accent-emerald-600 rounded cursor-pointer" ${isChecked} onchange="handleBranchSelection(this)">
+                        <span class="text-sm font-semibold text-slate-600">${s}</span>
+                    </label>
+                `;
+            });
+
+            dropdown.innerHTML = html;
+            updateBranchText();
+        }
+
+        async function fetchData() {
+            const loader = document.getElementById('loader');
+            const status = document.getElementById('status-bar');
+            const errorMsg = document.getElementById('error-msg');
+            
+            loader.style.display = 'flex';
+            status.classList.add('hidden');
+
+            try {
+                // Sello de tiempo único para romper caché de Google Sheets
+                const timestamp = new Date().getTime();
+                const urlSinCache = CSV_URL + "&timestamp=" + timestamp;
+                
+                let response = await fetch(urlSinCache, { cache: 'no-store' });
+                
+                // Si la conexión directa falla (CORS), usamos el PROXY
+                if (!response.ok) {
+                    console.warn("CORS detectado, usando proxy...");
+                    const proxySinCache = "https://api.allorigins.win/raw?url=" + encodeURIComponent(urlSinCache) + "&bypassCache=" + timestamp;
+                    response = await fetch(proxySinCache, { cache: 'no-store' });
+                }
+
+                const text = await response.text();
+                if (!text || text.includes('<!DOCTYPE html>')) {
+                    throw new Error("Google devolvió una página de login, no un CSV. Revisa la publicación del Sheet.");
+                }
+
+                const lines = text.split('\n').filter(l => l.trim().length > 10);
+                if (lines.length < 2) throw new Error("No hay datos en el archivo.");
+
+                const rows = lines.map(row => parseCSVRow(row.trim()));
+
+                rawData = rows.slice(1).map((cols) => {
+                    const parseNum = (val) => {
+                        if (!val) return 0;
+                        const n = parseFloat(String(val).replace(/[^0-9.-]+/g, ""));
+                        return isNaN(n) ? 0 : n;
+                    };
+                    
+                    const sucursal = cols[1]?.trim()?.toUpperCase() || 'DESCONOCIDO';
+                    const hasMark = (idx) => cols[idx] && cols[idx].trim().length > 0;
+                    const fechaStr = cols[0]?.trim();
+
+                    return {
+                        fechaStr: fechaStr,
+                        fechaObj: parseDateSafe(fechaStr),
+                        sucursal: sucursal,
+                        isCorteCaja: hasMark(8),
+                        isGastoNegocio: hasMark(9),
+                        isPresupuesto: hasMark(10),
+                        isVentaProducto: hasMark(11),
+                        ingreso: parseNum(cols[13]),
+                        gasto: parseNum(cols[14]),
+                        retiro: parseNum(cols[15]), // Índice 15 = Columna P
+                        ahorro: parseNum(cols[16])
+                    };
+                });
+
+                poblarSelectorSucursales();
+                aplicarFiltros(); // Esto calculará 'filteredData' e invocará 'actualizarTodo()'
+            } catch (err) {
+                console.error("Error:", err);
+                status.classList.remove('hidden');
+                errorMsg.innerText = err.message;
+            } finally {
+                loader.style.display = 'none';
+            }
+        }
+
+        // Nueva función combinada para aplicar ambos filtros (Fechas y Sucursal)
+        function aplicarFiltros() {
+            const startVal = document.getElementById('date-start').value;
+            const endVal = document.getElementById('date-end').value;
+            
+            const checkedNodes = document.querySelectorAll('.branch-cb:checked');
+            const checkedBranches = checkedNodes.length > 0 ? Array.from(checkedNodes).map(cb => cb.value) : ['TODAS'];
+            const isTodas = checkedBranches.includes('TODAS');
+
+            const startObj = startVal ? new Date(startVal + 'T00:00:00') : new Date('2000-01-01T00:00:00');
+            const endObj = endVal ? new Date(endVal + 'T23:59:59') : new Date('2100-01-01T23:59:59');
+
+            filteredData = rawData.filter(d => {
+                // 1. Validar Filtro de Fecha
+                let pasaFecha = true;
+                if (startVal || endVal) {
+                    if (!d.fechaObj || isNaN(d.fechaObj.getTime())) {
+                        pasaFecha = true; // Si no hay fecha en el registro, no lo ocultamos por default
+                    } else {
+                        pasaFecha = d.fechaObj >= startObj && d.fechaObj <= endObj;
+                    }
+                }
+
+                // 2. Validar Filtro de Sucursal (Múltiple)
+                let pasaSucursal = true;
+                if (!isTodas) {
+                    pasaSucursal = checkedBranches.includes(d.sucursal);
+                }
+
+                return pasaFecha && pasaSucursal;
+            });
+            
+            actualizarTodo();
+            // Cerrar menú si estaba abierto al dar clic en Aplicar
+            document.getElementById('branch-dropdown').classList.add('hidden');
+        }
+
+        function limpiarFiltros() {
+            document.getElementById('date-start').value = '';
+            document.getElementById('date-end').value = '';
+            
+            const checkboxes = document.querySelectorAll('.branch-cb');
+            if (checkboxes.length > 0) {
+                checkboxes.forEach(cb => cb.checked = (cb.value === 'TODAS'));
+                updateBranchText();
+            }
+            
+            aplicarFiltros();
+        }
+
+        function actualizarTodo() {
+            // Totales Globales
+            const t = filteredData.reduce((acc, c) => ({
+                i: acc.i + c.ingreso, g: acc.g + c.gasto, r: acc.r + c.retiro, a: acc.a + c.ahorro
+            }), { i: 0, g: 0, r: 0, a: 0 });
+
+            document.getElementById('total-i').innerText = fmt(t.i);
+            document.getElementById('total-g').innerText = fmt(t.g);
+            document.getElementById('total-r').innerText = fmt(t.r);
+            document.getElementById('total-a').innerText = fmt(t.a);
+
+            // Saber si el usuario ha seleccionado sucursales específicas
+            const checkedNodes = document.querySelectorAll('.branch-cb:checked');
+            const checkedBranches = checkedNodes.length > 0 ? Array.from(checkedNodes).map(cb => cb.value) : ['TODAS'];
+            const isTodas = checkedBranches.includes('TODAS');
+
+            // Filtro dinámico para el Corte de Caja y Venta
+            const semanal = filteredData.filter(d => {
+                // Si el usuario eligió sucursales específicas, mostramos los datos combinados de ESOS lugares
+                if (!isTodas) return true; 
+
+                // Si está en "TODAS", aplicamos la regla predeterminada original:
+                const s = d.sucursal;
+                return !s.includes('RODRIGUERA') && (s.includes('MIRADOR') || s.includes('MAQUIO') || s.includes('14') || s.includes('68'));
+            }).reduce((acc, c) => {
+                if (c.isCorteCaja) acc.ci += c.ingreso;
+                if (c.isGastoNegocio) acc.cg += c.gasto;
+                if (c.isVentaProducto) acc.vi += c.ingreso;
+                if (c.isPresupuesto) acc.vg += c.gasto;
+                return acc;
+            }, { ci: 0, cg: 0, vi: 0, vg: 0 });
+
+            document.getElementById('corte-ingreso').innerText = fmt(semanal.ci);
+            document.getElementById('corte-gasto').innerText = `-${fmt(semanal.cg)}`;
+            document.getElementById('corte-neto').innerText = fmt(semanal.ci - semanal.cg);
+            
+            document.getElementById('venta-ingreso').innerText = fmt(semanal.vi);
+            document.getElementById('venta-gasto').innerText = `-${fmt(semanal.vg)}`;
+            document.getElementById('venta-neto').innerText = fmt(semanal.vi - semanal.vg);
+
+            actualizarGraficas();
+        }
+
+        function actualizarGraficas() {
+            const iMap = {};
+            filteredData.forEach(d => { if(d.ingreso > 0) iMap[d.sucursal] = (iMap[d.sucursal] || 0) + d.ingreso; });
+            
+            let neg = 0, pre = 0, otr = 0;
+            filteredData.forEach(d => {
+                if(d.gasto > 0) {
+                    if(d.isGastoNegocio) neg += d.gasto;
+                    else if(d.isPresupuesto) pre += d.gasto;
+                    else otr += d.gasto;
+                }
+            });
+
+            const ctxI = document.getElementById('chartIngresos');
+            if(chartI) chartI.destroy();
+            chartI = new Chart(ctxI, {
+                type: 'doughnut',
+                data: { labels: Object.keys(iMap), datasets: [{ data: Object.values(iMap), backgroundColor: ['#064e3b', '#059669', '#10b981', '#34d399', '#fbbf24'] }] },
+                options: { cutout: '70%', maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, font: { size: 9, weight: 'bold' } } } } }
+            });
+
+            const ctxG = document.getElementById('chartGastos');
+            if(chartG) chartG.destroy();
+            chartG = new Chart(ctxG, {
+                type: 'doughnut',
+                data: { labels: ['Negocio', 'Presupuesto', 'Otros'], datasets: [{ data: [neg, pre, otr], backgroundColor: ['#991b1b', '#dc2626', '#fbbf24'] }] },
+                options: { cutout: '70%', maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, font: { size: 9, weight: 'bold' } } } } }
+            });
+        }
+
+        // --- LÓGICA DE LOGIN ---
+        function intentarLogin() {
+            const u = document.getElementById('username').value.trim().toLowerCase();
+            const p = document.getElementById('password').value.trim().toLowerCase();
+            const errorDiv = document.getElementById('login-error');
+
+            if (u === 'milpagrande' && p === 'milpagrande') {
+                // Ocultar login
+                document.getElementById('login-screen').classList.add('hidden');
+                
+                // Mostrar el panel de control recuperando sus propiedades originales
+                const dashContent = document.getElementById('dashboard-content');
+                dashContent.classList.remove('hidden');
+                dashContent.classList.add('flex');
+                
+                // Ejecutar la conexión a la base de datos hasta este momento
+                fetchData();
+            } else {
+                errorDiv.classList.remove('hidden');
+            }
+        }
+
+        // Se elimina window.onload = fetchData; ya que ahora depende del Login exitoso.
+    </script>
+</body>
+</html>
